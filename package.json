@@ -1,0 +1,33 @@
+{
+  "name": "npm-size",
+  "version": "1.0.0",
+  "description": "Report disk usage of node_modules by top-level package — find the space hogs.",
+  "type": "module",
+  "bin": {
+    "npm-size": "dist/src/cli.js"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "build": "tsc",
+    "test": "npm run build && node --test dist/test/scan.test.js dist/test/report.test.js dist/test/cli.test.js"
+  },
+  "keywords": [
+    "node_modules",
+    "disk-usage",
+    "size",
+    "cli",
+    "du"
+  ],
+  "license": "MIT",
+  "devDependencies": {
+    "typescript": "^5.5.0",
+    "@types/node": "^22.0.0"
+  }
+}
