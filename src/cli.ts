@@ -25,6 +25,7 @@ export type ParsedArgs =
       kind: 'run';
       pathArg: string | null;
       top: number;
+      minBytes: number;
       sort: SortKey;
       json: boolean;
       noColor: boolean;
@@ -32,10 +33,22 @@ export type ParsedArgs =
       noHidden: boolean;
     };
 
+/** Parse a human size like "1k", "500k", "2m", "1024" into bytes. Null if invalid. */
+export function parseSize(raw: string | undefined): number | null {
+  if (raw === undefined || raw === '') return null;
+  const m = /^(\d+(?:\.\d+)?)\s*([kmg]?)$/i.exec(raw.trim());
+  if (!m) return null;
+  const n = Number(m[1]);
+  const unit = m[2].toLowerCase();
+  const mult = unit === 'g' ? 1e9 : unit === 'm' ? 1e6 : unit === 'k' ? 1e3 : 1;
+  return Math.round(n * mult);
+}
+
 /** Pure argument parser — returns a discriminated union, never exits. */
 export function parseArgs(argv: string[]): ParsedArgs {
   let pathArg: string | null = null;
   let top = 15;
+  let minBytes = 0;
   let sort: SortKey = 'size';
   let json = false;
   let noColor = false;
@@ -61,6 +74,20 @@ export function parseArgs(argv: string[]): ParsedArgs {
     }
     if (arg === '--no-hidden') {
       noHidden = true;
+      continue;
+    }
+    if (arg === '--min') {
+      const value = argv[++i];
+      const parsed2 = parseSize(value);
+      if (parsed2 === null) return { kind: 'error', message: `--min requires a size like 1k, 500k, 2m (got "${value ?? ''}")` };
+      minBytes = parsed2;
+      continue;
+    }
+    if (arg.startsWith('--min=')) {
+      const raw = arg.slice('--min='.length);
+      const parsed2 = parseSize(raw);
+      if (parsed2 === null) return { kind: 'error', message: `--min requires a size like 1k, 500k, 2m (got "${raw}")` };
+      minBytes = parsed2;
       continue;
     }
     if (arg === '--top') {
@@ -96,7 +123,7 @@ export function parseArgs(argv: string[]): ParsedArgs {
 
   if (positional.length > 1) return { kind: 'error', message: `Unexpected extra argument: "${positional[1]}"` };
   if (positional.length === 1) pathArg = positional[0];
-  return { kind: 'run', pathArg, top, sort, json, noColor, noScoped, noHidden };
+  return { kind: 'run', pathArg, top, minBytes, sort, json, noColor, noScoped, noHidden };
 }
 
 /**
@@ -131,6 +158,7 @@ Path (default: ./node_modules):
 
 Options:
   --top <n>       Show the top N packages (default: 15)
+  --min <size>    Hide packages smaller than <size> (e.g. 500k, 2m)
   --sort <key>    Sort by "size" (default, largest first) or "name"
   --json          Output JSON instead of the table
   --no-color      Disable ANSI colors
@@ -182,9 +210,10 @@ export function main(argv: string[], opts: MainOptions = {}): number {
 
   const scanned = scanNodeModules(nmPath, { skipHidden: parsed.noHidden });
   const packages = parsed.noScoped ? scanned.packages.filter((p) => !p.name.startsWith('@')) : scanned.packages;
+  const aboveMin = packages.filter((p) => p.bytes >= parsed.minBytes);
   const report: ScanResult = {
-    packages,
-    totalBytes: packages.reduce((sum, p) => sum + p.bytes, 0),
+    packages: aboveMin,
+    totalBytes: aboveMin.reduce((sum, p) => sum + p.bytes, 0),
   };
 
   const color =

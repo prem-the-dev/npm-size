@@ -4,7 +4,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Writable } from 'node:stream';
-import { main, parseArgs, resolveNodeModules } from '../src/cli.js';
+import { main, parseArgs, parseSize, resolveNodeModules } from '../src/cli.js';
 import { scanNodeModules } from '../src/scan.js';
 import type { ScanResult } from '../src/types.js';
 
@@ -123,6 +123,18 @@ describe('parseArgs', () => {
     assert.equal(parseArgs(['--sort', 'weird']).kind, 'error');
     assert.equal(parseArgs(['a', 'b']).kind, 'error');
   });
+
+  test('parseSize parses human sizes', () => {
+    assert.equal(parseSize('1024'), 1024);
+    assert.equal(parseSize('1k'), 1000);
+    assert.equal(parseSize('500k'), 500000);
+    assert.equal(parseSize('2m'), 2000000);
+    assert.equal(parseSize('1g'), 1000000000);
+    assert.equal(parseSize(' 3K '), 3000);
+    assert.equal(parseSize('abc'), null);
+    assert.equal(parseSize('10x'), null);
+    assert.equal(parseSize(''), null);
+  });
 });
 
 describe('resolveNodeModules', () => {
@@ -221,6 +233,26 @@ describe('CLI integration (real fixture tree)', () => {
     const idxScope = byName.stdout.indexOf('@scope/b');
     const idxPkgA = byName.stdout.indexOf('pkg-a');
     assert.ok(idxScope > -1 && idxPkgA > -1 && idxScope < idxPkgA);
+  });
+
+  test('--min hides packages below the threshold', () => {
+    const dir = makeFixture();
+    buildDemoTree(dir);
+    const { code, stdout } = run(['--min', '40'], dir);
+    assert.equal(code, 0);
+    assert.ok(stdout.includes('pkg-a')); // 150 B
+    assert.ok(!stdout.includes('@scope/b')); // 30 B < 40
+    assert.ok(!stdout.includes('180 B')); // total recalculated
+    assert.ok(stdout.includes('150 B')); // pkg-a alone
+  });
+
+  test('--min accepts k/m suffixes', () => {
+    const dir = makeFixture();
+    buildDemoTree(dir);
+    const { code, stdout } = run(['--min', '1k'], dir);
+    assert.equal(code, 0);
+    // nothing in the demo tree is >= 1 KB, so pkg-a/others are hidden
+    assert.ok(!stdout.includes('pkg-a'));
   });
 
   test('exit 1 with a helpful message when node_modules is missing', () => {
